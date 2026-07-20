@@ -1,0 +1,68 @@
+# ================================================================
+#  LE VEILLEUR DE NUIT · l'agent qui travaille quand vous dormez
+#  Fiche de poste : chaque nuit a 3h (heure de Paris, ete), faire
+#  la ronde du repo et ouvrir le rapport dans une issue.
+#  Le bouton manuel (workflow_dispatch) permet de le declencher
+#  en salle pour le voir vivre une fois.
+#  Prerequis : la cle GEMINI_API_KEY dans Settings > Secrets.
+#  A placer dans le repo : .github/workflows/veilleur.yml
+# ================================================================
+
+name: veilleur
+
+on:
+  schedule:
+    - cron: "0 1 * * *"       # 1h du matin UTC = 3h a Paris (heure d'ete)
+  workflow_dispatch:          # le bouton "Run workflow" dans l'onglet Actions
+
+permissions:
+  contents: read
+  issues: write               # le droit d'ouvrir son rapport, rien d'autre
+
+jobs:
+  ronde:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Etat des tests
+        run: |
+          pip install pytest
+          python -m pytest -v > etat_tests.txt 2>&1 || true
+
+      - name: Installer OpenCode
+        run: curl -fsSL https://opencode.ai/install | bash
+
+      - name: Ecrire le rapport de ronde
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          {
+            echo "Tu es le veilleur de nuit de la Boutique du Coin."
+            echo "Fais ta ronde : lis le code du projet et le resultat des tests ci-dessous,"
+            echo "puis ecris un rapport de veille court, en francais :"
+            echo "1) l'etat des tests en une phrase,"
+            echo "2) trois observations utiles (oublis, risques, ameliorations possibles),"
+            echo "3) une recommandation pour demain matin."
+            echo "Signe : Le veilleur."
+            echo ""
+            echo "Le resultat des tests de cette nuit :"
+            echo ""
+            cat etat_tests.txt
+          } > mission.txt
+          $HOME/.opencode/bin/opencode run "$(cat mission.txt)" > rapport.md || true
+          if [ ! -s rapport.md ]; then
+            echo "Le veilleur n'a pas pu ecrire son rapport cette nuit (verifier la cle GEMINI_API_KEY dans Settings > Secrets)." > rapport.md
+          fi
+
+      - name: Ouvrir l'issue-rapport
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue create --title "Rapport du veilleur · $(date +'%d/%m %Hh%M')" --body-file rapport.md
